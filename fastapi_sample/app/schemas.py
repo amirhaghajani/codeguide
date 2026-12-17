@@ -93,6 +93,8 @@ class OrderOut(BaseModel):
     id: int
     customer_id: int
     status: str
+    # "password" for interactive logins, "api" for developer API keys.
+    created_via: str
     total: float
     created_at: datetime
     items: List[OrderItemOut]
@@ -105,3 +107,11 @@ class AdminStats(BaseModel):
     total_products: int
     total_orders: int
     revenue: float
+
+
+class APIKeyOut(BaseModel):
+    """The plaintext API key, returned exactly once when issued or rotated."""
+
+    api_key: str
+    user_id: int
+    email: EmailStr

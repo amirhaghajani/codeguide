@@ -8,9 +8,30 @@ customers and verifies they are active).
 from sqlalchemy.orm import Session
 
 from ..models import Order, OrderItem, User
-from ..schemas import OrderCreate
+from ..schemas import OrderCreate, OrderItemOut, OrderOut
 from .product_service import ProductService
 from .user_service import UserService
+
+
+def to_order_out(order: Order) -> OrderOut:
+    """Map an Order ORM object to its API response schema."""
+    return OrderOut(
+        id=order.id,
+        customer_id=order.customer_id,
+        status=order.status,
+        created_via=order.created_via,
+        total=order.total,
+        created_at=order.created_at,
+        items=[
+            OrderItemOut(
+                product_id=item.product_id,
+                product_name=item.product.name,
+                quantity=item.quantity,
+                unit_price=item.unit_price,
+            )
+            for item in order.items
+        ],
+    )
 
 
 class InactiveCustomerError(Exception):
@@ -27,13 +48,24 @@ class OrderService:
         self.products = ProductService(db)
         self.users = UserService(db)
 
-    def create_order(self, customer_id: int, data: OrderCreate) -> Order:
-        """Create an order, reserving stock and computing the total."""
+    def create_order(
+        self, customer_id: int, data: OrderCreate, created_via: str = "password"
+    ) -> Order:
+        """Create an order, reserving stock and computing the total.
+
+        `created_via` records whether the order came from an interactive
+        login ("password") or a developer API key ("api").
+        """
         customer = self.users.get_by_id(customer_id)
         if not customer.is_active:
             raise InactiveCustomerError(f"User {customer_id} is inactive")
 
-        order = Order(customer_id=customer_id, status="pending", total=0.0)
+        order = Order(
+            customer_id=customer_id,
+            status="pending",
+            created_via=created_via,
+            total=0.0,
+        )
         self.db.add(order)
         self.db.flush()
 

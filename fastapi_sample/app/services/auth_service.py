@@ -35,6 +35,34 @@ def issue_token(user_id: int) -> str:
     return f"{TOKEN_PREFIX}-{user_id}-{signature}"
 
 
+API_KEY_PREFIX = "dev"
+API_KEY_LENGTH = 32
+
+
+def generate_api_key() -> tuple[str, str, str]:
+    """Return (plaintext_key, prefix, hash) for a new developer API key.
+
+    The key format is `dev_<prefix>_<secret>`; the prefix is stored in the
+    clear so lookups are indexed, while only the hash of the whole key is kept.
+    """
+    prefix = secrets.token_hex(4)
+    secret = secrets.token_hex(API_KEY_LENGTH)
+    key = f"{API_KEY_PREFIX}_{prefix}_{secret}"
+    return key, prefix, hash_api_key(key)
+
+
+def hash_api_key(key: str) -> str:
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+def parse_api_key(key: str) -> str | None:
+    """Extract the lookup prefix from a key, or None if malformed."""
+    parts = key.split("_")
+    if len(parts) != 3 or parts[0] != API_KEY_PREFIX:
+        return None
+    return parts[1]
+
+
 def parse_token(token: str) -> int:
     """Verify a token and return the user id it was issued for.
 

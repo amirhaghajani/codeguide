@@ -35,6 +35,26 @@ def get_current_user(
     return user
 
 
+def get_api_user(
+    db: DBSession,
+    x_api_key: Annotated[str | None, Header()] = None,
+) -> User:
+    """Resolve an X-API-Key header to a developer's User.
+
+    Used by the public /v1 API: external developers authenticate with an
+    API key issued by the platform instead of a login token.
+    """
+    if x_api_key is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing X-API-Key header",
+        )
+    user = UserService(db).get_by_api_key(x_api_key)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Invalid API key")
+    return user
+
+
 def get_current_admin(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> User:
