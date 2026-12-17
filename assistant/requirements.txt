@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+pydantic-settings
+python-multipart
+llama-index-core
+llama-index-llms-openai-like
+llama-index-embeddings-openai-like
+llama-index-readers-file
+pypdf

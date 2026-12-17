@@ -1,0 +1,17 @@
+# Environment
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Uploaded corpus and LlamaIndex local storage (vector store, cache)
+data/*
+!data/fastapi_sample_api.md
+storage/
+
+# Tooling caches
+.pytest_cache/
+.mypy_cache/

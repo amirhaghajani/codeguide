@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>CodeGuide API Assistant</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #171a21;
+    --border: #262b36;
+    --text: #e6e9ef;
+    --muted: #9aa4b2;
+    --accent: #4f8cff;
+    --user: #1f2a3d;
+    --bot: #171a21;
+    --error: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 15px/1.6 -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    display: flex; flex-direction: column;
+  }
+  header {
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px 18px; border-bottom: 1px solid var(--border);
+    background: var(--panel);
+  }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  header .spacer { flex: 1; }
+  header .status { color: var(--muted); font-size: 12px; }
+  button, .filelabel {
+    background: transparent; color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 7px 12px; font: inherit; font-size: 13px; cursor: pointer;
+  }
+  button:hover, .filelabel:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  main {
+    flex: 1; overflow-y: auto; padding: 22px;
+    max-width: 880px; width: 100%; margin: 0 auto;
+  }
+  .msg { display: flex; gap: 12px; margin-bottom: 18px; }
+  .msg .who {
+    flex: 0 0 28px; height: 28px; border-radius: 50%;
+    display: grid; place-items: center; font-size: 12px; font-weight: 700;
+    background: var(--border); color: var(--text);
+  }
+  .msg.user .bubble { background: var(--user); }
+  .msg.bot .bubble { background: var(--bot); border: 1px solid var(--border); }
+  .bubble { padding: 12px 14px; border-radius: 10px; flex: 1; min-width: 0; }
+  .bubble .body { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .bubble .body.rtl { text-align: right; }
+  .bubble .body.rtl pre,
+  .bubble .body.rtl code { direction: ltr; text-align: left; unicode-bidi: isolate; }
+  .bubble .body code { background: #0b0d11; padding: 1px 5px; border-radius: 4px; font-size: .92em; }
+  .bubble pre {
+    background: #0b0d11; border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 12px; overflow-x: auto; margin: 10px 0;
+  }
+  .bubble.error { color: var(--error); }
+  .sources { margin-top: 10px; border-top: 1px dashed var(--border); padding-top: 8px; }
+  .sources summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+  .source { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .source b { color: var(--text); font-weight: 600; }
+  footer {
+    border-top: 1px solid var(--border); background: var(--panel);
+    padding: 14px 18px;
+  }
+  .composer {
+    display: flex; gap: 10px; max-width: 880px; margin: 0 auto; align-items: flex-end;
+  }
+  .composer textarea {
+    flex: 1; resize: none; min-height: 46px; max-height: 180px;
+    background: var(--bg); color: var(--text); font: inherit;
+    border: 1px solid var(--border); border-radius: 10px; padding: 11px 13px;
+  }
+  .composer textarea:focus { outline: none; border-color: var(--accent); }
+  .hint { color: var(--muted); font-size: 12px; text-align: center; margin-top: 8px; }
+  .empty { color: var(--muted); text-align: center; margin-top: 12vh; }
+  .empty h2 { color: var(--text); font-size: 18px; margin-bottom: 6px; }
+  .filelabel input { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>CodeGuide API Assistant</h1>
+  <span class="status" id="docStatus">no document</span>
+  <span class="spacer"></span>
+  <label class="filelabel" title="Upload the API document (.md, .txt, .pdf, .docx, .html)">
+    Upload document
+    <input id="fileInput" type="file" accept=".md,.txt,.pdf,.docx,.html" />
+  </label>
+  <button id="newChat" title="Start a new conversation">New chat</button>
+</header>
+
+<main id="chat">
+  <div class="empty" id="empty">
+    <h2>Ask about your API</h2>
+    <p>Upload an API document above, then ask how an endpoint works, what it returns, or which errors it can produce.</p>
+  </div>
+</main>
+
+<footer>
+  <div class="composer">
+    <textarea id="input" rows="1" placeholder="e.g. How do I create an order and what does it return? (Enter to send, Shift+Enter for newline)"></textarea>
+    <button class="primary" id="send">Send</button>
+  </div>
+  <div class="hint" id="hint">Answers are grounded in the indexed document.</div>
+</footer>
+
+<script>
+const chat = document.getElementById("chat");
+const input = document.getElementById("input");
+const sendBtn = document.getElementById("send");
+const empty = document.getElementById("empty");
+const docStatus = document.getElementById("docStatus");
+const fileInput = document.getElementById("fileInput");
+const hint = document.getElementById("hint");
+
+const SESSION_KEY = "codeguide.session";
+let sessionId = sessionStorage.getItem(SESSION_KEY);
+if (!sessionId) {
+  sessionId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
+  sessionStorage.setItem(SESSION_KEY, sessionId);
+}
+
+function escapeHtml(text) {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function renderRich(text) {
+  let html = escapeHtml(text);
+  html = html.replace(/```(\w*)\n?([\s\S]*?)```/g, (_, lang, code) => `<pre>${code.replace(/\n$/, "")}</pre>`);
+  html = html.replace(/`([^`\n]+)`/g, "<code>$1</code>");
+  return html;
+}
+
+function detectDirection(text) {
+  // Ignore code so English identifiers inside a Persian answer don't flip it.
+  const prose = text.replace(/```[\s\S]*?```/g, " ").replace(/`[^`\n]*`/g, " ");
+  const rtlChars = (prose.match(/[\u0590-\u05FF\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/g) || []).length;
+  const ltrChars = (prose.match(/[A-Za-z\u00C0-\u024F]/g) || []).length;
+  return rtlChars > ltrChars ? "rtl" : "ltr";
+}
+
+function addMessage(role, content, sources, isError) {
+  if (empty) empty.remove();
+  const wrap = document.createElement("div");
+  wrap.className = "msg " + (role === "user" ? "user" : "bot");
+  const who = document.createElement("div");
+  who.className = "who";
+  who.textContent = role === "user" ? "You" : "AI";
+  const bubble = document.createElement("div");
+  bubble.className = "bubble" + (isError ? " error" : "");
+  const body = document.createElement("div");
+  const direction = detectDirection(content);
+  body.className = "body" + (direction === "rtl" ? " rtl" : "");
+  body.dir = direction;
+  body.innerHTML = isError ? escapeHtml(content) : renderRich(content);
+  bubble.appendChild(body);
+
+  if (sources && sources.length) {
+    const details = document.createElement("details");
+    details.className = "sources";
+    const summary = document.createElement("summary");
+    summary.textContent = `Sources (${sources.length})`;
+    details.appendChild(summary);
+    for (const source of sources) {
+      const div = document.createElement("div");
+      div.className = "source";
+      div.dir = "auto";
+      const score = typeof source.score === "number" ? source.score.toFixed(3) : "0";
+      div.innerHTML = `<b>${escapeHtml(source.file_name)}</b> · score ${score}<br>${escapeHtml(source.text)}`;
+      details.appendChild(div);
+    }
+    bubble.appendChild(details);
+  }
+
+  wrap.appendChild(who);
+  wrap.appendChild(bubble);
+  chat.appendChild(wrap);
+  chat.scrollTop = chat.scrollHeight;
+  return bubble;
+}
+
+async function sendMessage() {
+  const message = input.value.trim();
+  if (!message) return;
+  input.value = "";
+  input.style.height = "auto";
+  addMessage("user", message);
+  sendBtn.disabled = true;
+  hint.textContent = "Thinking…";
+
+  const bubble = addMessage("assistant", "…");
+
+  try {
+    const res = await fetch("/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message, session_id: sessionId }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `Request failed (${res.status})`);
+    bubble.remove();
+    addMessage("assistant", data.answer || "(empty answer)", data.sources || []);
+    hint.textContent = "Answers are grounded in the indexed document.";
+  } catch (err) {
+    bubble.remove();
+    addMessage("assistant", err.message || String(err), [], true);
+    hint.textContent = "Answers are grounded in the indexed document.";
+  } finally {
+    sendBtn.disabled = false;
+    input.focus();
+  }
+}
+
+async function loadDocuments() {
+  try {
+    const res = await fetch("/documents");
+    const docs = await res.json();
+    if (Array.isArray(docs) && docs.length) {
+      docStatus.textContent = docs.map((d) => d.file_name).join(", ");
+    } else {
+      docStatus.textContent = "no document — upload one";
+    }
+  } catch {
+    docStatus.textContent = "";
+  }
+}
+
+async function upload(file) {
+  const form = new FormData();
+  form.append("file", file);
+  hint.textContent = "Uploading and indexing…";
+  try {
+    const res = await fetch("/documents/upload", { method: "POST", body: form });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `Upload failed (${res.status})`);
+    hint.textContent = `Indexed: ${(data.indexed_files || []).join(", ")}`;
+    await loadDocuments();
+  } catch (err) {
+    hint.textContent = err.message || String(err);
+  }
+}
+
+sendBtn.addEventListener("click", sendMessage);
+input.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    sendMessage();
+  }
+});
+input.addEventListener("input", () => {
+  input.dir = detectDirection(input.value);
+  input.style.height = "auto";
+  input.style.height = Math.min(input.scrollHeight, 180) + "px";
+});
+fileInput.addEventListener("change", () => {
+  if (fileInput.files.length) upload(fileInput.files[0]);
+  fileInput.value = "";
+});
+document.getElementById("newChat").addEventListener("click", async () => {
+  try { await fetch(`/chat/${encodeURIComponent(sessionId)}`, { method: "DELETE" }); } catch {}
+  sessionId = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
+  sessionStorage.setItem(SESSION_KEY, sessionId);
+  chat.innerHTML = "";
+  chat.appendChild(empty);
+  loadDocuments();
+});
+
+loadDocuments();
+input.focus();
+</script>
+</body>
+</html>
